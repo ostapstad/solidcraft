@@ -336,6 +336,14 @@ fn groups(t: &Tokens) -> Vec<Group> {
         group("UI text", &[("error", t.error), ("warning", t.warning), ("text", t.text)], &[("panel", t.panel)]),
         // Every axis drawn: origin, view triad, navigator, Move gizmo… (one set, #976).
         group("axes", &[("axis_x", t.axis_x), ("axis_y", t.axis_y), ("axis_z", t.axis_z)], &[("viewport_top", t.viewport_top)]),
+        // Principal axes of inertia the Properties window draws through a centre of mass (#24488):
+        // their own trio, far from each other and from every coordinate axis colour, so lines
+        // standing out of a body do not read as a tilted X, Y, Z set.
+        group(
+            "principal axes",
+            &[("principal_1", t.principal_1), ("principal_2", t.principal_2), ("principal_3", t.principal_3)],
+            &[("viewport_top", t.viewport_top), ("axis_x", t.axis_x), ("axis_y", t.axis_y), ("axis_z", t.axis_z)],
+        ),
         group(
             "assembly Move",
             &[("joint_manipulator", t.joint_manipulator), ("joint_axis", t.joint_axis)],

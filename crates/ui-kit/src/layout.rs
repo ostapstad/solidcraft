@@ -1,7 +1,7 @@
 //! Layout elements for dense cards; see `docs/ui-kit.md` for tokens and usage.
 use super::{metrics::*, text::paint_text};
 use crate::BackingTooltipExt as _;
-use egui::{Response, RichText, Ui, vec2};
+use egui::{Color32, Response, RichText, Ui, vec2};
 use solidcraft_theme::Tokens;
 
 pub(super) const FORM: &str = "sc_dense_form";
@@ -11,6 +11,7 @@ pub(super) const HANDLE: &str = "sc_form_handle";
 pub(super) const FIXED_LABEL: &str = "sc_fixed_label_width";
 pub(super) const GROW_LABEL: &str = "sc_grow_label_column";
 const LABEL_TOOLTIP: &str = "sc_row_label_tooltip";
+const LABEL_INK: &str = "sc_row_label_ink";
 
 /// A form whose card widens so its widest label fits (#10620). Each pass the form publishes,
 /// under `key`, the width its label column needs beyond the design's 1.6x cap; the card's
@@ -227,6 +228,13 @@ pub fn with_row_label_tooltip<R>(ui: &mut Ui, tip: &str, add: impl FnOnce(&mut U
     ui.scope_builder(egui::UiBuilder::new().ui_stack_info(egui::UiStackInfo::default().with_tag_value(LABEL_TOOLTIP, tip.to_owned())), add).inner
 }
 
+/// Draw row labels within `add` in `ink` instead of `dialog_label`, for rows whose subject a
+/// colour names elsewhere (a principal axis's row beside the line of that colour in the view,
+/// #24488). Controls keep their own colours. Tokens: `ink`, else `dialog_label`.
+pub fn with_row_label_ink<R>(ui: &mut Ui, ink: Color32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.scope_builder(egui::UiBuilder::new().ui_stack_info(egui::UiStackInfo::default().with_tag_value(LABEL_INK, ink)), add).inner
+}
+
 /// Aligned label/value row for read-only text (what a sketch is on now): the value wraps in the
 /// control column and the row grows to hold every line, so a long value is never clipped.
 /// One line keeps the 28 pt row. Tokens: `row, font_label, form_ink, space_8`.
@@ -434,9 +442,10 @@ fn sized_row_body<R>(ui: &mut Ui, text: &str, height: f32, scrub: bool, control:
     let label_rect = egui::Rect::from_min_size(rect.min, vec2(label_width, rect.height()));
     let help = ui.stack().iter().find_map(|node| node.tags().get_downcast::<String>(super::preferences_small::ROW_HELP)).cloned();
     let tooltip = ui.stack().iter().find_map(|node| node.tags().get_downcast::<String>(LABEL_TOOLTIP)).cloned();
+    let label_ink = ui.stack().iter().find_map(|node| node.tags().get_downcast::<Color32>(LABEL_INK).copied()).unwrap_or(t.dialog_label);
     let add_label = |ui: &mut Ui| {
         let response = ui.add(
-            egui::Label::new(RichText::new(shown.clone()).size(t.font_label).color(t.dialog_label))
+            egui::Label::new(RichText::new(shown.clone()).size(t.font_label).color(label_ink))
                 .truncate()
                 .show_tooltip_when_elided(tooltip.is_none()),
         );

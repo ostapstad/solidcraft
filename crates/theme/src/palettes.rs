@@ -193,6 +193,12 @@ impl Tokens {
             axis_x: Color32::from_rgb(220, 60, 60),
             axis_y: Color32::from_rgb(60, 170, 60),
             axis_z: Color32::from_rgb(60, 100, 230),
+            // Principal axes of inertia (#24488): their own trio, kept apart from the X, Y, Z trio
+            // in every colour vision mode so lines through a centre of mass do not read as tilted
+            // coordinate axes. Measured in `colour_vision_tests`.
+            principal_1: Color32::from_rgb(222, 78, 180),
+            principal_2: Color32::from_rgb(40, 185, 195),
+            principal_3: Color32::from_rgb(235, 200, 60),
             construction_plane: Color32::from_rgba_unmultiplied_const(249, 184, 134, 70),
             construction_geom: icon_primary(strokes::CONSTRUCTION_PRIMARY[0]),
             body: Color32::from_rgb(176, 186, 198),

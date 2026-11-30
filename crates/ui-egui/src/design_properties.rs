@@ -389,25 +389,27 @@ fn cell_name(label: &str, cells: usize, i: usize, value: &str) -> String {
     }
 }
 
-/// The rows under Moment of inertia (#8095): label and cells, the tensor's three first.
-fn inertia_rows(app: &SolveApp, total: &Value) -> Vec<(String, Vec<String>)> {
+/// The rows under Moment of inertia (#8095): label, cells, and which principal axis the row
+/// describes when it is one (its colour in `Tokens::principal_axes` matches the line the view
+/// draws, #24488). The tensor's three rows come first.
+fn inertia_rows(app: &SolveApp, total: &Value) -> Vec<(String, Vec<String>, Option<usize>)> {
     let k = crate::prefs::unit_scale(&app.session.doc.units).0;
     let Some(i) = shown_tensor(app, total) else {
         return Vec::new();
     };
-    let mut rows: Vec<(String, Vec<String>)> = ["x", "y", "z"]
+    let mut rows: Vec<(String, Vec<String>, Option<usize>)> = ["x", "y", "z"]
         .iter()
         .zip(i)
-        .map(|(axis, r)| (app.tr_by_id(&format!("ui.properties.inertia_{axis}")).to_string(), r.map(|x| number_text(app, x)).to_vec()))
+        .map(|(axis, r)| (app.tr_by_id(&format!("ui.properties.inertia_{axis}")).to_string(), r.map(|x| number_text(app, x)).to_vec(), None))
         .collect();
     if let Some(moments) = total["principal_moments_g_mm2"].as_array() {
         let moments = moments.iter().map(|m| number_text(app, m.as_f64().unwrap_or(f64::NAN) * k * k)).collect();
-        rows.push((tr!(app, "ui.properties.principal_moments").to_string(), moments));
+        rows.push((tr!(app, "ui.properties.principal_moments").to_string(), moments, None));
     }
     for (n, axis) in total["principal_axes"].as_array().into_iter().flatten().enumerate() {
         let Some(e) = point(axis) else { continue };
         let label = tr!("ui.properties.principal_axis", number = &(n + 1).to_string());
-        rows.push((label, [e.x, e.y, e.z].map(|x| format!("{:.4}", if x.abs() < 5e-5 { 0.0 } else { x })).to_vec()));
+        rows.push((label, [e.x, e.y, e.z].map(|x| format!("{:.4}", if x.abs() < 5e-5 { 0.0 } else { x })).to_vec(), Some(n)));
     }
     rows
 }
@@ -431,15 +433,17 @@ fn centre_and_axes(v: &Value) -> Option<(Vec3, Vec<Vec3>, f64)> {
 }
 
 /// While the Properties window is open: its centre of mass, with each principal axis standing
-/// out of it in the X, Y and Z colours in turn and numbered as the window lists them (#8095).
+/// out of it in one of the principal colours and lettered as the window's rows are (the same
+/// colour keys number to line, #24488). The X, Y and Z colours belong to the coordinate axes
+/// alone, so lines through a centre of mass do not read as a tilted set of them (#8095).
 pub fn overlay(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
     let Some((centre, axes, reach)) = app.menu.props.as_ref().and_then(|(_, v)| centre_and_axes(v)) else { return };
     let Some(at) = proj.to_screen(centre) else { return };
     let tk = solidcraft_theme::Tokens::view();
-    for (n, (axis, colour)) in axes.iter().zip(tk.axes()).enumerate() {
+    for (n, (axis, colour)) in axes.iter().zip(tk.principal_axes()).enumerate() {
         let Some(tip) = proj.to_screen(centre + *axis * reach) else { continue };
         painter.line_segment([at, tip], Stroke::new(2.0, colour));
-        painter.text(tip, Align2::LEFT_BOTTOM, (n + 1).to_string(), FontId::proportional(tk.font_small), colour);
+        painter.text(tip, Align2::LEFT_BOTTOM, format!("I{}", n + 1), FontId::proportional(tk.font_small), colour);
     }
     painter.circle(at, 6.0, tk.panel.gamma_multiply(0.8), Stroke::new(1.6, tk.accent));
     painter.line_segment([at - egui::vec2(10.0, 0.0), at + egui::vec2(10.0, 0.0)], Stroke::new(1.2, tk.accent));
@@ -535,15 +539,24 @@ pub fn show_object(app: &mut SolveApp, ctx: &egui::Context) {
                         return;
                     }
                     ui_kit::text(ui, &note, ui_kit::Text::Note("inertia_note"));
-                    for (n, (label, cells)) in inertia.iter().enumerate() {
-                        ui_kit::row(ui, label, |ui| {
-                            ui.columns(cells.len(), |columns| {
-                                for (i, (column, cell)) in columns.iter_mut().zip(cells).enumerate() {
-                                    let name = cell_name(label, cells.len(), i, cell);
-                                    copied |= ui_kit::copy_cell(column, cell, &name, true, &copy_hint);
-                                }
-                            })
-                        });
+                    let principal = solidcraft_theme::Tokens::get().principal_axes();
+                    for (n, (label, cells, axis)) in inertia.iter().enumerate() {
+                        let mut add_row = |ui: &mut egui::Ui| {
+                            ui_kit::row(ui, label, |ui| {
+                                ui.columns(cells.len(), |columns| {
+                                    for (i, (column, cell)) in columns.iter_mut().zip(cells).enumerate() {
+                                        let name = cell_name(label, cells.len(), i, cell);
+                                        copied |= ui_kit::copy_cell(column, cell, &name, true, &copy_hint);
+                                    }
+                                })
+                            });
+                        };
+                        // A principal axis row carries the colour of the line the view draws for it
+                        // (#24488); its label is the key between the number and the line.
+                        match axis.and_then(|a| principal.get(a).copied()) {
+                            Some(ink) => ui_kit::with_row_label_ink(ui, ink, add_row),
+                            None => add_row(ui),
+                        }
                         // Under the tensor's last row: copy it whole.
                         if n == 2
                             && let Some(text) = &copy
@@ -845,6 +858,23 @@ mod tests {
         for (axis, want) in axes.iter().zip([Vec3::Z, Vec3::X, Vec3::Y]) {
             assert!((*axis - want).len() < 1e-9, "a round pin's axes are the world axes: {axes:?}");
         }
+    }
+
+    /// #24488: a principal axis's row in the window is numbered to the line the view draws for
+    /// it and carries the colour of that line, and those colours are not the X, Y and Z trio:
+    /// lines standing out of a centre of mass must not read as a tilted set of coordinate axes.
+    #[test]
+    fn principal_axis_rows_are_numbered_and_coloured_as_the_view_draws_them() {
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length": 10, "width": 20, "height": 30, "body_name": "Block"})).unwrap();
+        let measured = h.app.run("component.properties", json!({})).unwrap();
+        let rows = super::inertia_rows(&h.app, &measured["total"]);
+        let numbered: Vec<Option<usize>> = rows.iter().filter(|(_, _, axis)| axis.is_some()).map(|(_, _, axis)| *axis).collect();
+        assert_eq!(numbered, vec![Some(0), Some(1), Some(2)], "the three principal axis rows carry their axis number, in order");
+        let (_, axes, _) = super::centre_and_axes(&measured).unwrap();
+        assert_eq!(axes.len(), 3, "the view draws the same three, zipped with the same trio");
+        let tk = solidcraft_theme::Tokens::light();
+        assert_ne!(tk.principal_axes(), tk.axes(), "principal axes have colours of their own, not X, Y and Z");
     }
 
     /// #5203: Properties on a large assembly took seconds on the window thread, which froze it.
